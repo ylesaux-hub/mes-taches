@@ -191,3 +191,7 @@ button{cursor:pointer}
 .hero>.ph{background-position:center 50%}
 @media(max-width:760px){.hedit .lbl{display:none}.hedit{padding:8px}}
 @media(min-width:761px){.main>.hero{height:180px}.hero>.ph{background-position:center 32%}}
+/* Photos de jour en mode clair, de nuit en mode sombre */
+.ph{background-image:var(--d)}
+:root[data-theme=dark] .ph{background-image:var(--n)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .ph{background-image:var(--n)}}

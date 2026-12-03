@@ -65,7 +65,7 @@ async function run(fn,msg){render();try{await fn()}catch(e){console.error(e);toa
 /* ---------- Images de bandeau ---------- */
 const IMGS=[['nature','Nature'],['maison','Maison'],['travail','Travail'],['voyage','Voyage'],['montagne','Montagne'],['transport','Transport'],['travaux','Travaux'],['achats','Achats'],['sport','Santé et sport'],['courses','Courses']];
 const PHOTOS=['nature','maison','travail','voyage','montagne','transport','travaux','achats','sport'];
-const banner=(k,small)=>PHOTOS.includes(k)?`<div class="ph" style="background-image:url(img/${k}${small?'-s':''}.webp)"></div>`:scene(k);
+const banner=(k,small)=>PHOTOS.includes(k)?`<div class="ph" style="--n:url(img/${k}${small?'-s':''}.webp);--d:url(img/${k}-jour${small?'-s':''}.webp)"></div>`:scene(k);
 let svgN=0;
 function scene(k){
  const n=++svgN;let s=11,r=()=>(s=s*16807%2147483647)/2147483647,b='';const D='#17191D',A='#E9A13B';
