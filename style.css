@@ -182,3 +182,12 @@ button{cursor:pointer}
 .sbtn{white-space:nowrap}
 .ahint{font-size:13.5px;color:var(--muted);margin:6px 0 0}
 .auth .hero .t{bottom:56px}
+/* Bandeaux photo */
+.hero>.ph,.mprev>.ph{position:absolute;inset:0;background-size:cover;background-position:center 62%}
+.hero>.ph::after,.mprev>.ph::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(10,12,14,.72),rgba(10,12,14,.15) 55%,rgba(10,12,14,0)),linear-gradient(to right,rgba(10,12,14,.45),rgba(10,12,14,0) 45%)}
+.th .ph{height:58px;background-size:cover;background-position:center}
+.hero .t,.mprev b{z-index:1}
+.hedit{display:inline-flex;align-items:center;gap:6px}
+.hero>.ph{background-position:center 50%}
+@media(max-width:760px){.hedit .lbl{display:none}.hedit{padding:8px}}
+@media(min-width:761px){.main>.hero{height:180px}.hero>.ph{background-position:center 32%}}

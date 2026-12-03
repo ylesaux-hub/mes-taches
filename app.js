@@ -63,7 +63,9 @@ function softReload(){clearTimeout(rlT);rlT=setTimeout(async()=>{
 async function run(fn,msg){render();try{await fn()}catch(e){console.error(e);toast((msg||'Enregistrement impossible')+' : '+(e.message||'erreur réseau'),null);await reload()}render()}
 
 /* ---------- Images de bandeau ---------- */
-const IMGS=[['nature','Nature'],['maison','Maison'],['travail','Travail'],['voyage','Voyage'],['montagne','Montagne'],['transport','Transport'],['travaux','Travaux'],['achats','Achats'],['courses','Courses']];
+const IMGS=[['nature','Nature'],['maison','Maison'],['travail','Travail'],['voyage','Voyage'],['montagne','Montagne'],['transport','Transport'],['travaux','Travaux'],['achats','Achats'],['sport','Santé et sport'],['courses','Courses']];
+const PHOTOS=['nature','maison','travail','voyage','montagne','transport','travaux','achats','sport'];
+const banner=(k,small)=>PHOTOS.includes(k)?`<div class="ph" style="background-image:url(img/${k}${small?'-s':''}.webp)"></div>`:scene(k);
 let svgN=0;
 function scene(k){
  const n=++svgN;let s=11,r=()=>(s=s*16807%2147483647)/2147483647,b='';const D='#17191D',A='#E9A13B';
@@ -103,7 +105,7 @@ function authView(){
  const a=U.auth,t=a.tab;
  const title={in:'Se connecter',forgot:'Mot de passe oublié',reset:'Nouveau mot de passe',invite:'Bienvenue !'}[t];
  const btn=t==='invite'?'Activer mon compte':title;
- return `<div class="hero">${scene('nature')}<div class="t"><div><h1>Mes tâches</h1><p>Tâches partagées, sur téléphone et ordinateur</p></div></div></div>
+ return `<div class="hero">${banner('nature')}<div class="t"><div><h1>Mes tâches</h1><p>Tâches partagées, sur téléphone et ordinateur</p></div></div></div>
  <form class="acard" id="authf">
  <h2 style="margin:0;font:700 20px Archivo,sans-serif;font-stretch:112%">${title}</h2>
  ${t==='invite'?'<p class="ahint">Tu as été invité. Choisis ton prénom et ton mot de passe pour finaliser ton compte.</p>':''}
@@ -186,13 +188,13 @@ function main(){
  const g=U.view.startsWith('g:')&&G(U.view.slice(2));
  const menu=`<button class="menu" data-act="side" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>`;
  if(!S.groups.length){const me=P(ME);
-  return `<div class="hero">${scene('nature')}<div class="t">${menu}<div><h1>Bienvenue${me?' '+esc(me.name):''}</h1><p>Ton espace est prêt</p></div></div></div>
+  return `<div class="hero">${banner('nature')}<div class="t">${menu}<div><h1>Bienvenue${me?' '+esc(me.name):''}</h1><p>Ton espace est prêt</p></div></div></div>
   <div class="body">${U.offline?'<div class="offline">Hors connexion : impossible de charger tes tâches.</div>':''}<div class="welcome"><h2>Crée ton premier groupe</h2><p>Un groupe rassemble des tâches (Maison, Travail, Vacances…) et les personnes avec qui tu les partages.</p><button class="big" data-act="newgroup">＋ Nouveau groupe</button></div>
   <p class="hint" style="margin-top:14px">Quelqu'un t'a invité ? Ses groupes apparaîtront ici dès qu'il t'aura ajouté avec ton e-mail.</p></div>`}
  const v=viewInfo(),showGroup=!g;
  const secs=v.sections.map(([h,l,isLate])=>[h,l.filter(passF),isLate]).filter(([h,l])=>l.length);
  const total=secs.reduce((a,[,l])=>a+l.length,0);
- return `<div class="hero">${scene(g?g.img||'nature':'nature')}<div class="t">${menu}<div><h1>${esc(v.title)}</h1><p>${esc(v.sub)}</p></div>${g?`<button class="hedit" data-act="editgroup">Modifier le groupe</button>`:''}</div></div>
+ return `<div class="hero">${banner(g?g.img||'nature':'nature')}<div class="t">${menu}<div><h1>${esc(v.title)}</h1><p>${esc(v.sub)}</p></div>${g?`<button class="hedit" data-act="editgroup" aria-label="Modifier le groupe"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span class="lbl">Modifier le groupe</span></button>`:''}</div></div>
  ${U.offline?'<div class="offline">Hors connexion : les dernières modifications ne sont peut-être pas enregistrées.</div>':''}
  <div class="body">
  ${U.view!=='done'?`<form class="add ${U.adding?'adding':''}" id="addf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg><input id="addi" autocomplete="off" enterkeyhint="done" placeholder="Ajouter une tâche… ex. Appeler Paul vendredi @Claire !haute"><button>Ajouter</button></form>
@@ -232,9 +234,9 @@ function modal(){
  const m=U.modal;if(!m)return'';
  const g=m.id&&G(m.id),own=g&&g.owner===ME,mem=g?membersOf(g.id):[];
  return `<div class="modal" data-act="mclose"><div class="mbox" data-act="mbox" role="dialog" aria-label="${m.id?'Modifier le groupe':'Nouveau groupe'}">
- <div class="mprev">${scene(m.img)}<b>${esc(m.name||'Nouveau groupe')}</b></div>
+ <div class="mprev">${banner(m.img)}<b>${esc(m.name||'Nouveau groupe')}</b></div>
  <div class="min"><div class="f" style="margin-top:0"><label for="m-name">Nom du groupe</label><input id="m-name" value="${esc(m.name)}" placeholder="ex. Jardin, Projet Alpha…" autocomplete="off"></div>
- <div class="f"><label>Image du bandeau</label><div class="imgs">${IMGS.map(([k,l])=>`<button class="th ${m.img===k?'on':''}" data-act="pickimg" data-k="${k}">${scene(k)}<span>${l}</span></button>`).join('')}</div></div>
+ <div class="f"><label>Image du bandeau</label><div class="imgs">${IMGS.map(([k,l])=>`<button class="th ${m.img===k?'on':''}" data-act="pickimg" data-k="${k}">${banner(k,1)}<span>${l}</span></button>`).join('')}</div></div>
  <div class="f"><label>Couleur</label><div class="cols">${GCOLS.map(c=>`<button class="cb ${m.c===c?'on':''}" style="background:${c}" data-act="pickcol" data-c="${c}" aria-label="Couleur"></button>`).join('')}</div></div>
  ${g?`<div class="f"><label>Membres du groupe</label>${mem.map(p=>`<div class="mem">${av(p.id,1)}<span>${esc(p.name)}${p.id===g.owner?' <small>· créateur</small>':''}${p.id===ME?' <small>(moi)</small>':''}</span>${own&&p.id!==ME?`<button data-act="rmmem" data-u="${p.id}">Retirer</button>`:''}${!own&&p.id===ME?`<button data-act="rmmem" data-u="${p.id}">Quitter</button>`:''}</div>`).join('')}
  <div class="addm"><input id="m-email" type="email" placeholder="E-mail de la personne à ajouter" autocomplete="off"><button data-act="addmem">Ajouter</button></div>
