@@ -251,12 +251,16 @@ function render(){
  if(U.screen==='auth'){app.className='auth';app.innerHTML=authView()+(U.toast?`<div class="toast">${esc(U.toast.msg)}</div>`:'');return}
  app.className='app';
  const ae=document.activeElement,fid=ae&&ae.id,pos=ae&&ae.selectionStart;
+ // Garde le texte en cours de saisie (champ actif et champs libres) : sinon un nouvel affichage l'efface
+ const keep={};app.querySelectorAll('#addi,#subi,#m-email,#p-pass,[id^="rsi-"]').forEach(el=>{if(el.value)keep[el.id]=el.value});
+ if(fid&&ae&&/INPUT|TEXTAREA/.test(ae.tagName)&&ae.type!=='date')keep[fid]=ae.value;
  const scr=app.querySelector('.body')?.scrollTop||0;
  app.innerHTML=`<nav class="side ${U.side?'open':''}">${side()}</nav><div class="scrim ${U.side?'on':''}" data-act="side"></div><main class="main">${main()}</main>${detail()}
  ${U.view!=='done'&&S.groups.length?`<button class="fab" data-act="fab" aria-label="${U.adding?'Fermer':'Nouvelle tâche'}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">${U.adding?'<path d="M6 6l12 12M18 6 6 18"/>':'<path d="M12 5v14M5 12h14"/>'}</svg></button>`:''}
  <nav class="tabbar">${[['day','Journée'],['week','Semaine'],['all','Tout']].map(([v,l])=>`<button class="tab ${U.view===v?'on':''}" data-act="view" data-v="${v}">${ICON[v]}${l}</button>`).join('')}<button class="tab ${U.view.startsWith('g:')||U.view.startsWith('p:')||U.view==='late'||U.view==='done'?'on':''}" data-act="side"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Groupes</button></nav>
  ${modal()}${U.toast?`<div class="toast">${esc(U.toast.msg)}${U.toast.undo?'<button data-act="undo">Annuler</button>':''}</div>`:''}`;
  const b=app.querySelector('.body');if(b)b.scrollTop=scr;
+ for(const [k,v] of Object.entries(keep)){const el=document.getElementById(k);if(el)el.value=v}
  if(fid){const el=document.getElementById(fid);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}}
 }
 
@@ -342,7 +346,7 @@ document.addEventListener('submit',e=>{e.preventDefault();
  if(e.target.id==='addf'){const i=document.getElementById('addi');if(!i.value.trim())return;const row=quick(i.value);i.value='';U.adding=false;
   run(async()=>{const r=fromTask(await api.insert('tasks',row));S.tasks.push(r);const p=P(r.assignee);
    toast('Ajoutée'+(r.due?' · '+fmt(r.due):'')+(p?' · '+p.name:''),()=>run(async()=>{S.tasks=S.tasks.filter(x=>x.id!==r.id);await api.del('tasks',r.id)}))});return}
- if(e.target.classList.contains('rsubf')){const t=S.tasks.find(x=>x.id===e.target.dataset.id),i=e.target.querySelector('input');if(i.value.trim())patch(t,{subtasks:[...t.subtasks,{id:uid(),t:i.value.trim(),done:false}]});return}
+ if(e.target.classList.contains('rsubf')){const t=S.tasks.find(x=>x.id===e.target.dataset.id),i=e.target.querySelector('input'),v=i.value.trim();i.value='';if(v)patch(t,{subtasks:[...t.subtasks,{id:uid(),t:v,done:false}]});return}
  if(e.target.id==='subf'){const i=document.getElementById('subi');if(!i.value.trim())return;const c=cur();const v=i.value.trim();i.value='';patch(c,{subtasks:[...c.subtasks,{id:uid(),t:v,done:false}]});return}
 });
 
