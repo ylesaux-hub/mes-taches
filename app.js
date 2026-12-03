@@ -1,6 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
+const VERSION='1.7 (3 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -167,7 +168,7 @@ function side(){
  <div class="sec">Groupes</div>
  ${S.groups.map(g=>`<button class="nav ${U.view==='g:'+g.id?'on':''}" data-act="view" data-v="g:${g.id}"><span class="dot" style="background:${safeCol(g.c)}"></span>${esc(g.name)}<span class="n">${o.filter(t=>t.groupId===g.id).length}</span></button>`).join('')}
  <button class="nav" data-act="newgroup" style="color:var(--muted)">＋ Nouveau groupe</button>
- <div class="sidefoot"><button class="ghost" data-act="theme">Clair / sombre</button><button class="ghost" data-act="logout">Se déconnecter</button></div>`}
+ <div class="sidefoot"><button class="ghost" data-act="theme">Clair / sombre</button><button class="ghost" data-act="logout">Se déconnecter</button></div><div class="note">Version ${VERSION}</div>`}
 
 function row(t,showGroup){
  const g=G(t.groupId),nd=t.subtasks.filter(x=>x.done).length,nt=t.subtasks.length,ex=nt&&isOpen(t);
