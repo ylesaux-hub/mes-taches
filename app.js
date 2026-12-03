@@ -101,16 +101,19 @@ const CHECK='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke=
 /* ---------- Écran de connexion ---------- */
 function authView(){
  const a=U.auth,t=a.tab;
- const title={in:'Se connecter',up:'Créer un compte',forgot:'Mot de passe oublié',reset:'Nouveau mot de passe'}[t];
+ const title={in:'Se connecter',forgot:'Mot de passe oublié',reset:'Nouveau mot de passe',invite:'Bienvenue !'}[t];
+ const btn=t==='invite'?'Activer mon compte':title;
  return `<div class="hero">${scene('nature')}<div class="t"><div><h1>Mes tâches</h1><p>Tâches partagées, sur téléphone et ordinateur</p></div></div></div>
  <form class="acard" id="authf">
- ${t==='in'||t==='up'?`<div class="atabs"><button type="button" class="${t==='in'?'on':''}" data-act="atab" data-t="in">Se connecter</button><button type="button" class="${t==='up'?'on':''}" data-act="atab" data-t="up">Créer un compte</button></div>`:`<h2 style="margin:0;font:700 20px Archivo,sans-serif;font-stretch:112%">${title}</h2>`}
- ${t==='up'?`<div class="f"><label for="a-name">Prénom</label><input id="a-name" autocomplete="given-name" value="${esc(a.name||'')}" required></div>`:''}
- ${t!=='reset'?`<div class="f"><label for="a-email">E-mail</label><input id="a-email" type="email" autocomplete="email" value="${esc(a.email||'')}" required></div>`:''}
- ${t!=='forgot'?`<div class="f"><label for="a-pass">${t==='reset'?'Nouveau mot de passe':'Mot de passe'}</label><input id="a-pass" type="password" minlength="8" autocomplete="${t==='in'?'current-password':'new-password'}" required>${t!=='in'?'<p class="hint">8 caractères minimum.</p>':''}</div>`:''}
- <button class="big" ${a.busy?'disabled':''}>${a.busy?'Un instant…':title}</button>
+ <h2 style="margin:0;font:700 20px Archivo,sans-serif;font-stretch:112%">${title}</h2>
+ ${t==='invite'?'<p class="ahint">Tu as été invité. Choisis ton prénom et ton mot de passe pour finaliser ton compte.</p>':''}
+ ${t==='invite'?`<div class="f"><label for="a-name">Prénom</label><input id="a-name" autocomplete="given-name" value="${esc(a.name||'')}" required></div>`:''}
+ ${t==='in'||t==='forgot'?`<div class="f"><label for="a-email">E-mail</label><input id="a-email" type="email" autocomplete="email" value="${esc(a.email||'')}" required></div>`:''}
+ ${t!=='forgot'?`<div class="f"><label for="a-pass">${t==='in'?'Mot de passe':'Choisis ton mot de passe'}</label><input id="a-pass" type="password" minlength="8" autocomplete="${t==='in'?'current-password':'new-password'}" required>${t!=='in'?'<p class="hint">8 caractères minimum.</p>':''}</div>`:''}
+ <button class="big" ${a.busy?'disabled':''}>${a.busy?'Un instant…':btn}</button>
  ${t==='in'?`<button type="button" class="link" data-act="atab" data-t="forgot">Mot de passe oublié ?</button>`:''}
  ${t==='forgot'?`<button type="button" class="link" data-act="atab" data-t="in">Retour à la connexion</button>`:''}
+ ${t==='in'?'<p class="ahint" style="margin-top:14px">Accès sur invitation uniquement. Pour obtenir un compte, demande à la personne qui gère l\'appli de t\'inviter.</p>':''}
  ${a.msg?`<div class="msg ${a.err?'err':''}">${esc(a.msg)}</div>`:''}
  </form>`}
 const AUTH_ERR=m=>/invalid login/i.test(m)?'E-mail ou mot de passe incorrect.':/not confirmed/i.test(m)?"Ton e-mail n'est pas encore confirmé : clique sur le lien reçu par e-mail.":/already registered/i.test(m)?'Un compte existe déjà avec cet e-mail. Connecte-toi.':/rate limit/i.test(m)?"Trop d'e-mails envoyés pour le moment. Réessaie dans une heure.":/password/i.test(m)?'Mot de passe trop faible : 8 caractères minimum.':m;
@@ -122,10 +125,10 @@ async function authSubmit(){
  let r;
  try{
   if(a.tab==='in')r=await sb.auth.signInWithPassword({email:v('a-email'),password:pass});
-  else if(a.tab==='up'){r=await sb.auth.signUp({email:v('a-email'),password:pass,options:{data:{name:v('a-name')},emailRedirectTo:back}});
-   if(!r.error&&!r.data.session){Object.assign(a,{tab:'in',msg:'Compte créé ! Clique sur le lien de confirmation reçu par e-mail (pense aux indésirables), puis connecte-toi ici.',err:false})}}
   else if(a.tab==='forgot'){r=await sb.auth.resetPasswordForEmail(v('a-email'),{redirectTo:back});if(!r.error)Object.assign(a,{msg:'Si un compte existe, un e-mail de réinitialisation vient de partir.',err:false})}
-  else if(a.tab==='reset'){r=await sb.auth.updateUser({password:pass});if(!r.error){a.tab='in';toast('Mot de passe modifié',null);await start(r.data.user?{user:r.data.user}:session);return}}
+  else if(a.tab==='reset'||a.tab==='invite'){const inv=a.tab==='invite',nm=v('a-name');r=await sb.auth.updateUser({password:pass});
+   if(!r.error){a.tab='in';a.busy=false;toast(inv?'Compte prêt, bienvenue !':'Mot de passe modifié',null);const su=r.data.user;await start(su?{user:su}:session);
+    if(inv&&nm){try{await api.update('profiles',ME,{name:nm});await reload();render()}catch(_){}}return}}
   if(r.error)Object.assign(a,{msg:AUTH_ERR(r.error.message),err:true});
  }catch(e){Object.assign(a,{msg:'Connexion au serveur impossible. Vérifie ta connexion Internet.',err:true})}
  a.busy=false;render()}
@@ -233,7 +236,7 @@ function modal(){
  <div class="f"><label>Couleur</label><div class="cols">${GCOLS.map(c=>`<button class="cb ${m.c===c?'on':''}" style="background:${c}" data-act="pickcol" data-c="${c}" aria-label="Couleur"></button>`).join('')}</div></div>
  ${g?`<div class="f"><label>Membres du groupe</label>${mem.map(p=>`<div class="mem">${av(p.id,1)}<span>${esc(p.name)}${p.id===g.owner?' <small>· créateur</small>':''}${p.id===ME?' <small>(moi)</small>':''}</span>${own&&p.id!==ME?`<button data-act="rmmem" data-u="${p.id}">Retirer</button>`:''}${!own&&p.id===ME?`<button data-act="rmmem" data-u="${p.id}">Quitter</button>`:''}</div>`).join('')}
  <div class="addm"><input id="m-email" type="email" placeholder="E-mail de la personne à ajouter" autocomplete="off"><button data-act="addmem">Ajouter</button></div>
- <p class="hint">La personne doit d'abord avoir créé son compte dans l'appli avec cet e-mail.</p>
+ <p class="hint">La personne doit d'abord avoir un compte : invite-la depuis Supabase (Authentication, puis Users).</p>
  ${m.msg?`<div class="msg ${m.err?'err':''}">${esc(m.msg)}</div>`:''}</div>`:''}
  <div class="mact">${own?(m.confirmDel?`<span style="margin-right:auto;font-size:14px">Supprimer le groupe et ses tâches ?</span><button class="del" style="margin-right:0;background:var(--red);color:#fff;border-color:var(--red)" data-act="gdel">Oui, supprimer</button>`:`<button class="del" data-act="gaskdel">Supprimer le groupe</button>`):''}<button data-act="mcancel">${g?'Fermer':'Annuler'}</button><button class="ok" data-act="msave">${m.id?'Enregistrer':'Créer le groupe'}</button></div></div></div></div>`}
 
@@ -314,7 +317,7 @@ document.addEventListener('click',e=>{
  else if(a==='addmem'){const m=U.modal,em=(document.getElementById('m-email')?.value||'').trim();if(!em)return;
   run(async()=>{const r=await api.addMember(m.id,em);
    if(r==='ok'){Object.assign(m,{msg:em+' a été ajouté au groupe.',err:false});await reload()}
-   else if(r==='not_found')Object.assign(m,{msg:"Aucun compte avec cet e-mail. Demande à la personne de créer son compte dans l'appli, puis réessaie.",err:true});
+   else if(r==='not_found')Object.assign(m,{msg:"Aucun compte avec cet e-mail. Invite d'abord la personne depuis Supabase, puis réessaie une fois son compte activé.",err:true});
    else Object.assign(m,{msg:"Tu n'as pas le droit de modifier ce groupe.",err:true})});return}
  else if(a==='rmmem'){const m=U.modal,u=el.dataset.u;if(u===ME){U.modal=null;U.view='day'}
   run(async()=>{await api.removeMember(m.id,u);await reload()});return}
@@ -352,6 +355,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(U.adding){U.addi
 
 /* ---------- Démarrage ---------- */
 let chan=null;
+const pwTab=()=>U.auth.tab==='reset'||U.auth.tab==='invite';
+{const h=location.hash+location.search;if(/type=invite/.test(h))Object.assign(U.auth,{tab:'invite'});else if(/type=recovery/.test(h))Object.assign(U.auth,{tab:'reset',msg:'Choisis ton nouveau mot de passe.'})}
 async function start(sess){
  session=sess;ME=sess.user.id;U.screen='app';
  if(location.hash.includes('access_token')||location.search.includes('code='))history.replaceState(null,'',location.pathname);
@@ -363,14 +368,14 @@ sb.auth.onAuthStateChange((ev,sess)=>{
  setTimeout(()=>{
   if(ev==='PASSWORD_RECOVERY'){U.screen='auth';U.auth={tab:'reset',msg:'Choisis ton nouveau mot de passe.',err:false,busy:false};render()}
   else if(ev==='SIGNED_OUT')stop();
-  else if(sess&&ev==='SIGNED_IN'&&(!session||session.user.id!==sess.user.id)&&U.auth.tab!=='reset')start(sess);
+  else if(sess&&ev==='SIGNED_IN'&&(!session||session.user.id!==sess.user.id)&&!pwTab())start(sess);
   else if(sess)session=sess;
  },0)});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ME){const t0=T;setToday();if(t0!==T)render();softReload()}});
 window.addEventListener('online',()=>{if(ME)softReload()});
 (async()=>{
  try{const {data}=await sb.auth.getSession();
-  if(U.auth.tab==='reset')return;
+  if(pwTab()){U.screen='auth';render();return}
   if(data.session)await start(data.session);else{U.screen='auth';render()}
  }catch(e){U.screen='auth';U.auth.msg='Connexion au serveur impossible. Vérifie ta connexion Internet.';U.auth.err=true;render()}
 })();

@@ -180,3 +180,5 @@ button{cursor:pointer}
 .offline{background:var(--amberS);color:var(--ink);font-size:13px;padding:6px 12px;text-align:center}
 .mem .av{flex:none}
 .sbtn{white-space:nowrap}
+.ahint{font-size:13.5px;color:var(--muted);margin:6px 0 0}
+.auth .hero .t{bottom:56px}
