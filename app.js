@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.9 (4 déc.)';
+const VERSION='1.10 (4 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -101,6 +101,9 @@ const ICON={day:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" str
  all:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
  late:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
  done:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>'};
+// Groupe partagé : petite icône « deux silhouettes » ; rien pour un groupe où je suis seul
+const shared=g=>{const n=S.members.filter(m=>m.group_id===g&&m.user_id!==ME).length;if(!n)return'';const t='Partagé avec '+n+(n>1?' personnes':' personne');
+ return `<span class="sh" title="${t}" aria-label="${t}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2.1.7 3.5 2.8 3.5 5.7"/></svg></span>`};
 const CHECK='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>';
 
 /* ---------- Écran de connexion ---------- */
@@ -168,7 +171,7 @@ function side(){
  ${S.people.length>1?`<div class="sec">Personnes</div>
  ${S.people.slice().sort((a,b)=>(b.id===ME)-(a.id===ME)||a.name.localeCompare(b.name,'fr')).map(p=>`<button class="nav ${U.view==='p:'+p.id?'on':''}" data-act="view" data-v="p:${p.id}">${av(p.id,1)}${esc(p.name)}${p.id===ME?' (moi)':''}<span class="n">${o.filter(t=>t.assignee===p.id).length}</span></button>`).join('')}`:''}
  <div class="sec">Groupes</div>
- ${S.groups.map(g=>`<button class="nav ${U.view==='g:'+g.id?'on':''}" data-act="view" data-v="g:${g.id}"><span class="dot" style="background:${safeCol(g.c)}"></span>${esc(g.name)}<span class="n">${o.filter(t=>t.groupId===g.id).length}</span></button>`).join('')}
+ ${S.groups.map(g=>`<button class="nav ${U.view==='g:'+g.id?'on':''}" data-act="view" data-v="g:${g.id}"><span class="dot" style="background:${safeCol(g.c)}"></span>${esc(g.name)}${shared(g.id)}<span class="n">${o.filter(t=>t.groupId===g.id).length}</span></button>`).join('')}
  <button class="nav" data-act="newgroup" style="color:var(--muted)">＋ Nouveau groupe</button>
  <div class="sidefoot"><button class="ghost" data-act="theme">Clair / sombre</button><button class="ghost" data-act="logout">Se déconnecter</button></div><div class="note">Version ${VERSION}</div>`}
 
