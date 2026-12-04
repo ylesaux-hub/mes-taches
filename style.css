@@ -173,7 +173,7 @@ button{cursor:pointer}
 .mem small{color:var(--muted)}
 .mem button{border:1px solid var(--line);background:none;border-radius:6px;padding:4px 9px;font-size:12.5px;color:var(--red)}
 .addm{display:flex;gap:8px;margin-top:8px}
-.addm input{flex:1}
+.addm input,.addm select{flex:1;min-width:0}
 .addm button{border:0;background:var(--green);color:var(--onGreen);border-radius:8px;padding:0 14px;font-weight:600}
 .mact{flex-wrap:wrap}
 .mact .del{margin-right:auto;color:var(--red)}

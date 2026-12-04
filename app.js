@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.8 (4 déc.)';
+const VERSION='1.9 (4 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -28,6 +28,8 @@ const api={
  update:async(tb,id,patch)=>ok(await sb.from(tb).update(patch).eq('id',id)),
  del:async(tb,id)=>ok(await sb.from(tb).delete().eq('id',id)),
  addMember:async(g,email)=>ok(await sb.rpc('add_member',{g,member_email:email})),
+ accounts:async()=>ok(await sb.rpc('list_accounts')),
+ addMemberId:async(g,member)=>ok(await sb.rpc('add_member_id',{g,member})),
  removeMember:async(g,u)=>ok(await sb.from('group_members').delete().eq('group_id',g).eq('user_id',u))
 };
 const fromTask=t=>({id:t.id,groupId:t.group_id,title:t.title,desc:t.description||'',due:t.due,prio:t.priority,assignee:t.assignee,done:t.done,doneAt:t.done_at,subtasks:Array.isArray(t.subtasks)?t.subtasks:[]});
@@ -241,10 +243,18 @@ function modal(){
  <div class="f"><label>Image du bandeau</label><div class="imgs">${IMGS.map(([k,l])=>`<button class="th ${m.img===k?'on':''}" data-act="pickimg" data-k="${k}">${banner(k,1)}<span>${l}</span></button>`).join('')}</div></div>
  <div class="f"><label>Couleur</label><div class="cols">${GCOLS.map(c=>`<button class="cb ${m.c===c?'on':''}" style="background:${c}" data-act="pickcol" data-c="${c}" aria-label="Couleur"></button>`).join('')}</div></div>
  ${g?`<div class="f"><label>Membres du groupe</label>${mem.map(p=>`<div class="mem">${av(p.id,1)}<span>${esc(p.name)}${p.id===g.owner?' <small>· créateur</small>':''}${p.id===ME?' <small>(moi)</small>':''}</span>${own&&p.id!==ME?`<button data-act="rmmem" data-u="${p.id}">Retirer</button>`:''}${!own&&p.id===ME?`<button data-act="rmmem" data-u="${p.id}">Quitter</button>`:''}</div>`).join('')}
- <div class="addm"><input id="m-email" type="email" placeholder="E-mail de la personne à ajouter" autocomplete="off"><button data-act="addmem">Ajouter</button></div>
- <p class="hint">La personne doit d'abord avoir un compte : invite-la depuis Supabase (Authentication, puis Users).</p>
+ ${addMemberField(m,mem)}
+ <p class="hint">${m.accounts?"Une personne absente de la liste doit d'abord recevoir une invitation depuis Supabase (Authentication, puis Users).":"La personne doit d'abord avoir un compte : invite-la depuis Supabase (Authentication, puis Users)."}</p>
  ${m.msg?`<div class="msg ${m.err?'err':''}">${esc(m.msg)}</div>`:''}</div>`:''}
  <div class="mact">${own?(m.confirmDel?`<span style="margin-right:auto;font-size:14px">Supprimer le groupe et ses tâches ?</span><button class="del" style="margin-right:0;background:var(--red);color:#fff;border-color:var(--red)" data-act="gdel">Oui, supprimer</button>`:`<button class="del" data-act="gaskdel">Supprimer le groupe</button>`):''}<button data-act="mcancel">${g?'Fermer':'Annuler'}</button><button class="ok" data-act="msave">${m.id?'Enregistrer':'Créer le groupe'}</button></div></div></div></div>`}
+
+// Ajout d'un membre : menu déroulant des comptes existants, ou champ e-mail si la liste n'est pas disponible
+function addMemberField(m,mem){
+ if(!m.accounts)return `<div class="addm"><input id="m-email" type="email" placeholder="E-mail de la personne à ajouter" autocomplete="off"><button data-act="addmem">Ajouter</button></div>`;
+ const ids=new Set(mem.map(p=>p.id)),free=m.accounts.filter(a=>!ids.has(a.id));
+ if(!free.length)return `<p class="hint" style="margin-top:8px">Tous les comptes existants font déjà partie du groupe.</p>`;
+ return `<div class="addm"><select id="m-who" aria-label="Personne à ajouter"><option value="">Choisir une personne…</option>${free.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select><button data-act="addmem">Ajouter</button></div>`}
+async function loadAccounts(m){try{const l=await api.accounts();if(U.modal===m&&Array.isArray(l)){m.accounts=l;render()}}catch(e){/* liste indisponible : on garde le champ e-mail */}}
 
 function render(){
  svgN=0;
@@ -315,7 +325,7 @@ document.addEventListener('click',e=>{
   toast('Tâche supprimée',()=>run(async()=>{await api.insert('tasks',{id:c.id,...toDb({groupId:c.groupId,title:c.title,desc:c.desc,due:c.due,prio:c.prio,assignee:c.assignee,done:c.done,doneAt:c.doneAt,subtasks:c.subtasks})});await reload()}));run(()=>api.del('tasks',c.id));return}
  else if(a==='undo'){const f=undoFn;U.toast=null;undoFn=null;if(f)f();else render();return}
  else if(a==='newgroup'){U.modal={id:null,name:'',img:'nature',c:GCOLS[S.groups.length%GCOLS.length]};U.side=false}
- else if(a==='editgroup'){const g=G(U.view.slice(2));U.modal={id:g.id,name:g.name,img:g.img||'nature',c:g.c}}
+ else if(a==='editgroup'){const g=G(U.view.slice(2));U.modal={id:g.id,name:g.name,img:g.img||'nature',c:g.c};loadAccounts(U.modal)}
  else if(a==='pickimg')U.modal.img=el.dataset.k;
  else if(a==='pickcol')U.modal.c=el.dataset.c;
  else if(a==='mclose'||a==='mcancel'){U.modal=null;U.profile=null}
@@ -324,6 +334,12 @@ document.addEventListener('click',e=>{
   else run(async()=>{const g=await api.insert('groups',{name,img:m.img,color:m.c});await reload();U.view='g:'+g.id});return}
  else if(a==='gaskdel')U.modal.confirmDel=true;
  else if(a==='gdel'){const gid=U.modal.id;U.modal=null;U.view='day';run(async()=>{await api.del('groups',gid);await reload()});return}
+ else if(a==='addmem'&&document.getElementById('m-who')){const m=U.modal,id=document.getElementById('m-who').value;if(!id)return;
+  const who=(m.accounts.find(x=>x.id===id)||{}).name||'La personne';
+  run(async()=>{const r=await api.addMemberId(m.id,id);
+   if(r==='ok'){Object.assign(m,{msg:who+' a été ajouté au groupe.',err:false});await reload()}
+   else if(r==='not_found')Object.assign(m,{msg:"Ce compte n'existe plus.",err:true});
+   else Object.assign(m,{msg:"Tu n'as pas le droit de modifier ce groupe.",err:true})});return}
  else if(a==='addmem'){const m=U.modal,em=(document.getElementById('m-email')?.value||'').trim();if(!em)return;
   run(async()=>{const r=await api.addMember(m.id,em);
    if(r==='ok'){Object.assign(m,{msg:em+' a été ajouté au groupe.',err:false});await reload()}
