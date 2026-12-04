@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.7 (3 déc.)';
+const VERSION='1.8 (4 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -112,14 +112,14 @@ function authView(){
  ${t==='invite'?'<p class="ahint">Tu as été invité. Choisis ton prénom et ton mot de passe pour finaliser ton compte.</p>':''}
  ${t==='invite'?`<div class="f"><label for="a-name">Prénom</label><input id="a-name" autocomplete="given-name" value="${esc(a.name||'')}" required></div>`:''}
  ${t==='in'||t==='forgot'?`<div class="f"><label for="a-email">E-mail</label><input id="a-email" type="email" autocomplete="email" value="${esc(a.email||'')}" required></div>`:''}
- ${t!=='forgot'?`<div class="f"><label for="a-pass">${t==='in'?'Mot de passe':'Choisis ton mot de passe'}</label><input id="a-pass" type="password" minlength="8" autocomplete="${t==='in'?'current-password':'new-password'}" required>${t!=='in'?'<p class="hint">8 caractères minimum.</p>':''}</div>`:''}
+ ${t!=='forgot'?`<div class="f"><label for="a-pass">${t==='in'?'Mot de passe':'Choisis ton mot de passe'}</label><input id="a-pass" type="password" minlength="10" autocomplete="${t==='in'?'current-password':'new-password'}" required>${t!=='in'?'<p class="hint">10 caractères minimum.</p>':''}</div>`:''}
  <button class="big" ${a.busy?'disabled':''}>${a.busy?'Un instant…':btn}</button>
  ${t==='in'?`<button type="button" class="link" data-act="atab" data-t="forgot">Mot de passe oublié ?</button>`:''}
  ${t==='forgot'?`<button type="button" class="link" data-act="atab" data-t="in">Retour à la connexion</button>`:''}
  ${t==='in'?'<p class="ahint" style="margin-top:14px">Accès sur invitation uniquement. Pour obtenir un compte, demande à la personne qui gère l\'appli de t\'inviter.</p>':''}
  ${a.msg?`<div class="msg ${a.err?'err':''}">${esc(a.msg)}</div>`:''}
  </form>`}
-const AUTH_ERR=m=>/different from the old/i.test(m)?"Le nouveau mot de passe doit être différent de l'ancien.":/invalid login/i.test(m)?'E-mail ou mot de passe incorrect.':/not confirmed/i.test(m)?"Ton e-mail n'est pas encore confirmé : clique sur le lien reçu par e-mail.":/already registered/i.test(m)?'Un compte existe déjà avec cet e-mail. Connecte-toi.':/rate limit/i.test(m)?"Trop d'e-mails envoyés pour le moment. Réessaie dans une heure.":/password/i.test(m)?'Mot de passe trop faible : 8 caractères minimum.':m;
+const AUTH_ERR=m=>/different from the old/i.test(m)?"Le nouveau mot de passe doit être différent de l'ancien.":/invalid login/i.test(m)?'E-mail ou mot de passe incorrect.':/not confirmed/i.test(m)?"Ton e-mail n'est pas encore confirmé : clique sur le lien reçu par e-mail.":/already registered/i.test(m)?'Un compte existe déjà avec cet e-mail. Connecte-toi.':/rate limit/i.test(m)?"Trop d'e-mails envoyés pour le moment. Réessaie dans une heure.":/password/i.test(m)?'Mot de passe trop faible : 10 caractères minimum.':m;
 async function authSubmit(){
  const a=U.auth,v=id=>document.getElementById(id)?.value.trim()||'',pass=document.getElementById('a-pass')?.value||'';
  const back=location.origin+location.pathname;
@@ -229,7 +229,8 @@ function modal(){
   <h2 style="margin:0 0 4px;font:700 20px Archivo,sans-serif;font-stretch:112%">Mon profil</h2>
   <div class="f"><label for="p-name">Prénom affiché</label><input id="p-name" value="${esc(m.name)}" autocomplete="off"></div>
   <div class="f"><label>Couleur de ton avatar</label><div class="cols">${GCOLS.concat(['#B8701A','#9A4A3A']).map(c=>`<button class="cb ${m.c===c?'on':''}" style="background:${c}" data-act="pcol" data-c="${c}" aria-label="Couleur"></button>`).join('')}</div></div>
-  <div class="f"><label for="p-pass">Nouveau mot de passe</label><input id="p-pass" type="password" minlength="8" autocomplete="new-password" placeholder="Laisser vide pour ne pas le changer"><p class="ahint">8 caractères minimum.</p></div>
+  <div class="f"><label for="p-pass">Nouveau mot de passe</label><input id="p-pass" type="password" minlength="10" autocomplete="new-password" placeholder="Laisser vide pour ne pas le changer"><p class="ahint">10 caractères minimum.</p></div>
+  <div class="f"><label>Sauvegarde</label><button type="button" class="ghost" data-act="backup">Télécharger mes données</button><p class="ahint">Un fichier avec tous tes groupes et tâches, à garder en lieu sûr.</p></div>
   ${m.msg?`<div class="msg ${m.err?'err':''}">${esc(m.msg)}</div>`:''}
   <div class="mact"><button data-act="mcancel">Annuler</button><button class="ok" data-act="psave">Enregistrer</button></div></div></div></div>`}
  const m=U.modal;if(!m)return'';
@@ -332,8 +333,11 @@ document.addEventListener('click',e=>{
   run(async()=>{await api.removeMember(m.id,u);await reload()});return}
  else if(a==='profile'){const p=P(ME)||{};U.profile={name:p.name||'',c:p.c||'#1F5136'};U.side=false}
  else if(a==='pcol')U.profile.c=el.dataset.c;
+ else if(a==='backup'){run(async()=>{const [profiles,groups,group_members,tasks]=await api.load();
+  const blob=new Blob([JSON.stringify({app:'Mes tâches',version:VERSION,date:new Date().toISOString(),profiles,groups,group_members,tasks},null,1)],{type:'application/json'});
+  const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='mes-taches-sauvegarde-'+T+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),5000);toast('Sauvegarde téléchargée',null)});return}
  else if(a==='psave'){const m=U.profile,p=P(ME),pw=document.getElementById('p-pass')?.value||'';
-  if(pw&&pw.length<8){Object.assign(m,{msg:'Le mot de passe doit faire au moins 8 caractères.',err:true});return render()}
+  if(pw&&pw.length<10){Object.assign(m,{msg:'Le mot de passe doit faire au moins 10 caractères.',err:true});return render()}
   if(p){p.name=m.name.trim()||p.name;p.c=m.c}
   run(async()=>{await api.update('profiles',ME,{name:p.name,color:m.c});
    if(pw){const r=await sb.auth.updateUser({password:pw});if(r.error){Object.assign(m,{msg:AUTH_ERR(r.error.message),err:true});return}toast('Mot de passe modifié',null)}
