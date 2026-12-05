@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.11 (5 déc.)';
+const VERSION='1.12 (5 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -32,13 +32,13 @@ const api={
  addMemberId:async(g,member)=>ok(await sb.rpc('add_member_id',{g,member})),
  removeMember:async(g,u)=>ok(await sb.from('group_members').delete().eq('group_id',g).eq('user_id',u))
 };
-const fromTask=t=>({id:t.id,groupId:t.group_id,title:t.title,desc:t.description||'',due:t.due,prio:t.priority,assignee:t.assignee,done:t.done,doneAt:t.done_at,remindAt:t.remind_at||null,subtasks:Array.isArray(t.subtasks)?t.subtasks:[]});
-const MAP={groupId:'group_id',desc:'description',prio:'priority',doneAt:'done_at',remindAt:'remind_at'};
+const fromTask=t=>({id:t.id,groupId:t.group_id,title:t.title,desc:t.description||'',due:t.due,prio:t.priority,assignee:t.assignee,done:t.done,doneAt:t.done_at,remindAt:t.remind_at||null,dueTime:t.due_time?String(t.due_time).slice(0,5):null,subtasks:Array.isArray(t.subtasks)?t.subtasks:[]});
+const MAP={groupId:'group_id',desc:'description',prio:'priority',doneAt:'done_at',remindAt:'remind_at',dueTime:'due_time'};
 const toDb=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[MAP[k]||k,v]));
 
 /* ---------- État ---------- */
 let ME=null,session=null;
-let S={people:[],groups:[],members:[],tasks:[],rappels:false};
+let S={people:[],groups:[],members:[],tasks:[],rappels:false,heures:false};
 let U={screen:'loading',auth:{tab:'in',msg:null,err:false,busy:false},view:'day',sel:null,f:{p:null},resched:null,side:false,confirmDel:false,toast:null,modal:null,profile:null,push:'off',adding:false,exp:{},allExp:false,offline:false};
 const isOpen=t=>U.exp[t.id]??U.allExp;
 const P=id=>S.people.find(p=>p.id===id);
@@ -47,13 +47,16 @@ const membersOf=g=>S.members.filter(m=>m.group_id===g).map(m=>P(m.user_id)).filt
 const av=(id,s)=>{const p=P(id);return p?`<span class="av ${s?'s':''}" style="background:${safeCol(p.c)}" title="${esc(p.name)}">${esc((p.name||'?').slice(0,2))}</span>`:''};
 const open=()=>S.tasks.filter(t=>!t.done);
 const late=t=>!t.done&&t.due&&t.due<T;
-const byDue=(a,b)=>(a.due||'9').localeCompare(b.due||'9')||b.prio-a.prio;
+const byDue=(a,b)=>(a.due||'9').localeCompare(b.due||'9')||(a.dueTime||'99').localeCompare(b.dueTime||'99')||b.prio-a.prio;
+const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+const fmtDue=t=>fmt(t.due)+(t.dueTime?' '+t.dueTime:'');
 const passF=t=>!U.f.p||t.prio===U.f.p;
 
 async function reload(){
  try{const [p,g,m,t]=await api.load();
   S.people=p.map(x=>({id:x.id,name:x.name||x.email||'?',c:x.color,email:x.email,recap:x.recap_hour}));
   S.rappels=p.some(x=>'recap_hour' in x);
+  if(!S.heures)S.heures=t.length?t.some(x=>'due_time' in x):!(await sb.from('tasks').select('due_time').limit(1)).error;
   S.groups=g.map(x=>({id:x.id,name:x.name,c:x.color,img:x.img,owner:x.owner})).sort((a,b)=>a.name.localeCompare(b.name,'fr'));
   S.members=m;S.tasks=t.map(fromTask);U.offline=false;
   if(U.view.startsWith('g:')&&!G(U.view.slice(2)))U.view='day';
@@ -99,7 +102,9 @@ const at=(day,h)=>{const d=parseD(day);d.setHours(h,0,0,0);return d};
 // Choix rapides de l'heure du rappel (seulement ceux qui sont dans le futur)
 function remChoices(t){const now=new Date(),l=[];const inH=new Date(now.getTime()+3600e3);inH.setSeconds(0,0);l.push(['Dans 1 h',inH]);
  if(now.getHours()<17)l.push(['Ce soir 18 h',at(T,18)]);l.push(['Demain 9 h',at(add(1),9)]);
- if(t.due){const v=at(add(-1,parseD(t.due)),18),j=at(t.due,9);if(v>now&&t.due!==add(1))l.push(['La veille 18 h',v]);if(j>now&&t.due!==add(1))l.push(['Le jour J 9 h',j])}
+ if(t.due&&t.dueTime){const [h,mi]=t.dueTime.split(':').map(Number),e=parseD(t.due);e.setHours(h,mi,0,0);
+  for(const [lb,m] of [["À l'heure de l'échéance",0],['15 min avant',15],['1 h avant',60]]){const d=new Date(e.getTime()-m*60e3);if(d>now)l.push([lb,d])}}
+ else if(t.due){const v=at(add(-1,parseD(t.due)),18),j=at(t.due,9);if(v>now&&t.due!==add(1))l.push(['La veille 18 h',v]);if(j>now&&t.due!==add(1))l.push(['Le jour J 9 h',j])}
  return l}
 
 /* ---------- Images de bandeau ---------- */
@@ -182,9 +187,9 @@ async function authSubmit(){
 function viewInfo(){
  const v=U.view;const mine=open().filter(t=>t.assignee===ME);
  if(v==='day'){const l=mine.filter(t=>t.due&&t.due<=T);return{title:'Ma journée',sub:today.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),
-  sections:[['En retard',l.filter(late),1],["Aujourd'hui",l.filter(t=>t.due===T)]]}}
+  sections:[['En retard',l.filter(late).sort(byDue),1],["Aujourd'hui",l.filter(t=>t.due===T).sort(byDue)]]}}
  if(v==='week'){const secs=[['En retard',mine.filter(late),1]];
-  for(let i=0;i<7;i++){const d=add(i);const lbl=i===0?"Aujourd'hui":i===1?'Demain':parseD(d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'short'});secs.push([lbl,mine.filter(t=>t.due===d)])}
+  for(let i=0;i<7;i++){const d=add(i);const lbl=i===0?"Aujourd'hui":i===1?'Demain':parseD(d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'short'});secs.push([lbl,mine.filter(t=>t.due===d).sort(byDue)])}
   secs.push(['Sans date',mine.filter(t=>!t.due)]);
   return{title:'Ma semaine',sub:'Du '+fmt(T).toLowerCase()+' au '+parseD(add(6)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric'}),sections:secs}}
  if(v==='all'){return{title:'Toutes les tâches',sub:open().length+' tâches ouvertes',sections:S.groups.map(g=>[g.name,open().filter(t=>t.groupId===g.id).sort(byDue)])}}
@@ -220,7 +225,7 @@ function row(t,showGroup){
  <button class="chk ${t.done?'on':''}" data-act="toggle" data-id="${t.id}" aria-label="Marquer comme fait">${t.done?CHECK:''}</button>
  <div class="rb"><div class="ti">${esc(t.title)}</div><div class="meta">
  ${showGroup&&g?`<span>${esc(g.name)}</span>`:''}
- ${t.due?`<span class="d ${dc}">${late(t)?'En retard · ':''}${fmt(t.due)}</span>`:''}
+ ${t.due?`<span class="d ${dc}">${late(t)?'En retard · ':''}${fmtDue(t)}</span>`:''}
  ${t.remindAt&&!t.done&&new Date(t.remindAt)>new Date()?`<span class="rem" title="Rappel">${BELL}${fmtRem(t.remindAt)}</span>`:''}
  ${sd}${t.desc?'<span>Note</span>':''}</div></div>
  ${late(t)?`<button class="resched" data-act="resched" data-id="${t.id}">Replanifier</button>`:''}
@@ -242,7 +247,7 @@ function main(){
  ${U.offline?'<div class="offline">Hors connexion : les dernières modifications ne sont peut-être pas enregistrées.</div>':''}
  <div class="body">
  ${U.view!=='done'?`<form class="add ${U.adding?'adding':''}" id="addf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg><input id="addi" autocomplete="off" enterkeyhint="done" placeholder="Ajouter une tâche… ex. Appeler Paul vendredi @Claire !haute"><button>Ajouter</button></form>
- <p class="hint">Saisie rapide : <code>demain</code>, <code>vendredi</code>, <code>15/12</code> pour la date, <code>@Prénom</code> pour assigner, <code>!haute</code> ou <code>!basse</code> pour la priorité.${g?'':' La tâche va dans le groupe « '+esc(S.groups[0].name)+' » si tu n\'es pas dans un groupe.'}</p>`:''}
+ <p class="hint">Saisie rapide : <code>demain</code>, <code>vendredi</code>, <code>15/12</code> pour la date,${S.heures?' <code>14h30</code> pour l\'heure,':''} <code>@Prénom</code> pour assigner, <code>!haute</code> ou <code>!basse</code> pour la priorité.${g?'':' La tâche va dans le groupe « '+esc(S.groups[0].name)+' » si tu n\'es pas dans un groupe.'}</p>`:''}
  <div class="chips"><button class="chip ${U.allExp?'on':''}" data-act="allexp">Déplier les sous-tâches</button>${[3,2,1].map(p=>`<button class="chip ${U.f.p===p?'on':''}" data-act="fp" data-p="${p}">Priorité ${P_LBL[p].toLowerCase()}</button>`).join('')}</div>
  ${total?secs.map(([h,l,isLate])=>`${h?`<div class="grp ${isLate?'late':''}">${esc(h)} <span>${l.length}</span></div>`:''}${l.map(t=>row(t,showGroup)).join('')}`).join('')
  :`<div class="empty"><b>${U.view==='day'?'Journée libre':'Rien ici'}</b>${U.f.p?'Aucune tâche ne correspond aux filtres.':U.view==='done'?'Les tâches terminées apparaîtront ici.':'Ajoute une tâche ci-dessus.'}</div>`}
@@ -264,7 +269,7 @@ function detail(){
  <textarea id="d-title" rows="2">${esc(t.title)}</textarea><button class="x" data-act="close" aria-label="Fermer">×</button></div>
  <div class="f"><label for="d-group">Groupe</label><select id="d-group">${S.groups.map(g=>`<option value="${g.id}" ${g.id===t.groupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></div>
  <div class="f"><label for="d-who">Assignée à</label><select id="d-who"><option value="">Personne</option>${mem.map(p=>`<option value="${p.id}" ${p.id===t.assignee?'selected':''}>${esc(p.name)}</option>`).join('')}</select>${mem.length<2?'<p class="hint">Pour assigner à quelqu\'un d\'autre, ajoute-le au groupe (« Modifier le groupe »).</p>':''}</div>
- <div class="f"><label for="d-due">Échéance</label><input type="date" id="d-due" value="${t.due||''}"></div>
+ <div class="f"><label for="d-due">Échéance</label>${S.heures?`<div class="dt"><input type="date" id="d-due" value="${t.due||''}"><input type="time" id="d-time" value="${t.dueTime||''}" aria-label="Heure de l'échéance" ${t.due?'':'disabled'}></div>`:`<input type="date" id="d-due" value="${t.due||''}">`}</div>
  ${S.rappels?remField(t):''}
  <div class="f"><label>Priorité</label><div class="seg">${[3,2,1].map(p=>`<button data-act="prio" data-p="${p}" class="${t.prio===p?'on':''}" style="--pc:${P_COL[p]}">${P_LBL[p]}</button>`).join('')}</div></div>
  <div class="f"><label>Sous-tâches</label>${t.subtasks.map(s=>`<div class="sub"><button class="chk ${s.done?'on':''}" data-act="subt" data-s="${esc(s.id)}">${s.done?CHECK:''}</button><span class="${s.done?'dn':''}">${esc(s.t)}</span><button class="x" data-act="subdel" data-s="${esc(s.id)}" aria-label="Supprimer">×</button></div>`).join('')}
@@ -338,7 +343,8 @@ function render(){
 }
 
 function quick(txt){
- let who=null,prio=2,due=null,words=[];
+ let who=null,prio=2,due=null,tm=null,words=[];
+ txt=txt.replace(/(^|\s)à\s+(?=\d{1,2}(h|:)\d{0,2}(\s|$))/i,'$1');
  const norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
  const g=U.view.startsWith('g:')?U.view.slice(2):S.groups[0].id;
  const mem=membersOf(g);
@@ -347,11 +353,12 @@ function quick(txt){
   else if(/^!(haute|h|3)$/.test(l))prio=3;else if(/^!(moyenne|m|2)$/.test(l))prio=2;else if(/^!(basse|b|1)$/.test(l))prio=1;
   else if(l==="aujourd'hui"||l==='auj')due=T;else if(l==='demain')due=add(1);else if(l==='après-demain')due=add(2);
   else if(DAYS.includes(l))due=nextDow(DAYS.indexOf(l));
+  else if(S.heures&&/^([01]?\d|2[0-3])(h|:)([0-5]\d)?$/.test(l)){const m=l.match(/^(\d+)(?:h|:)(\d*)$/);tm=pad(+m[1])+':'+(m[2]||'00')}
   else if(/^\d{1,2}\/\d{1,2}$/.test(l)){const [d,m]=l.split('/').map(Number);let x=new Date(today.getFullYear(),m-1,d);if(!isNaN(x)){if(x<today)x.setFullYear(x.getFullYear()+1);due=iso(x)}else words.push(w)}
   else words.push(w)}
- if(!due&&U.view==='day')due=T;
+ if(!due&&(U.view==='day'||tm))due=T;
  const pv=U.view.startsWith('p:')?U.view.slice(2):null;
- return{group_id:g,title:words.join(' ')||txt.trim(),assignee:who||(pv&&mem.some(p=>p.id===pv)?pv:ME),due,priority:prio,subtasks:[]}}
+ return{group_id:g,title:words.join(' ')||txt.trim(),assignee:who||(pv&&mem.some(p=>p.id===pv)?pv:ME),due,...(S.heures?{due_time:due?(tm||nowHM()):null}:{}),priority:prio,subtasks:[]}}
 
 let undoFn=null,tt;
 function toast(msg,fn){undoFn=fn;U.toast={msg,undo:!!fn};clearTimeout(tt);tt=setTimeout(()=>{U.toast=null;undoFn=null;render()},5000)}
@@ -383,7 +390,7 @@ document.addEventListener('click',e=>{
  else if(a==='subdel'){const c=cur();patch(c,{subtasks:c.subtasks.filter(x=>x.id!==el.dataset.s)});return}
  else if(a==='askdel')U.confirmDel=true;else if(a==='nodel')U.confirmDel=false;
  else if(a==='del'){const c=cur();S.tasks=S.tasks.filter(x=>x!==c);U.sel=null;U.confirmDel=false;
-  toast('Tâche supprimée',()=>run(async()=>{await api.insert('tasks',{id:c.id,...toDb({groupId:c.groupId,title:c.title,desc:c.desc,due:c.due,prio:c.prio,assignee:c.assignee,done:c.done,doneAt:c.doneAt,subtasks:c.subtasks,...(S.rappels?{remindAt:c.remindAt}:{})})});await reload()}));run(()=>api.del('tasks',c.id));return}
+  toast('Tâche supprimée',()=>run(async()=>{await api.insert('tasks',{id:c.id,...toDb({groupId:c.groupId,title:c.title,desc:c.desc,due:c.due,prio:c.prio,assignee:c.assignee,done:c.done,doneAt:c.doneAt,subtasks:c.subtasks,...(S.rappels?{remindAt:c.remindAt}:{}),...(S.heures?{dueTime:c.dueTime}:{})})});await reload()}));run(()=>api.del('tasks',c.id));return}
  else if(a==='undo'){const f=undoFn;U.toast=null;undoFn=null;if(f)f();else render();return}
  else if(a==='newgroup'){U.modal={id:null,name:'',img:'nature',c:GCOLS[S.groups.length%GCOLS.length]};U.side=false}
  else if(a==='editgroup'){const g=G(U.view.slice(2));U.modal={id:g.id,name:g.name,img:g.img||'nature',c:g.c};loadAccounts(U.modal)}
@@ -432,7 +439,7 @@ document.addEventListener('submit',e=>{e.preventDefault();
  if(e.target.id==='authf')return authSubmit();
  if(e.target.id==='addf'){const i=document.getElementById('addi');if(!i.value.trim())return;const row=quick(i.value);i.value='';U.adding=false;
   run(async()=>{const r=fromTask(await api.insert('tasks',row));S.tasks.push(r);const p=P(r.assignee);
-   toast('Ajoutée'+(r.due?' · '+fmt(r.due):'')+(p?' · '+p.name:''),()=>run(async()=>{S.tasks=S.tasks.filter(x=>x.id!==r.id);await api.del('tasks',r.id)}))});return}
+   toast('Ajoutée'+(r.due?' · '+fmtDue(r):'')+(p?' · '+p.name:''),()=>run(async()=>{S.tasks=S.tasks.filter(x=>x.id!==r.id);await api.del('tasks',r.id)}))});return}
  if(e.target.classList.contains('rsubf')){const t=S.tasks.find(x=>x.id===e.target.dataset.id),i=e.target.querySelector('input'),v=i.value.trim();i.value='';if(v)patch(t,{subtasks:[...t.subtasks,{id:uid(),t:v,done:false}]});return}
  if(e.target.id==='subf'){const i=document.getElementById('subi');if(!i.value.trim())return;const c=cur();const v=i.value.trim();i.value='';patch(c,{subtasks:[...c.subtasks,{id:uid(),t:v,done:false}]});return}
 });
@@ -443,11 +450,14 @@ document.addEventListener('change',e=>{const c=cur(),id=e.target.id;
  if(id==='d-title'){const v=e.target.value.trim();if(v&&v!==c.title)patch(c,{title:v})}
  else if(id==='d-group'){const g=e.target.value,keep=S.members.some(m=>m.group_id===g&&m.user_id===c.assignee);patch(c,{groupId:g,...(keep?{}:{assignee:null})})}
  else if(id==='d-who')patch(c,{assignee:e.target.value||null});
- else if(id==='d-due')patch(c,{due:e.target.value||null});
+ else if(id==='d-due'){const v=e.target.value||null;patch(c,{due:v,...(S.heures?{dueTime:v?(c.dueTime||nowHM()):null}:{})})}
+ else if(id==='d-time')patch(c,{dueTime:e.target.value||null});
  else if(id==='d-rem'){const v=e.target.value?new Date(e.target.value).toISOString():null;patch(c,{remindAt:v});if(v)toast('Rappel : '+fmtRem(v),null)}
  else if(id==='d-desc'){if(e.target.value!==c.desc)patch(c,{desc:e.target.value})}
 });
 
+// Rappel vide : proposer l'heure actuelle comme point de départ
+document.addEventListener('focusin',e=>{if(e.target.id==='d-rem'&&!e.target.value)e.target.value=localDT(new Date())});
 document.addEventListener('input',e=>{if(e.target.id==='m-name'&&U.modal){U.modal.name=e.target.value;const b=document.querySelector('.mprev b');if(b)b.textContent=e.target.value||'Nouveau groupe'}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(U.adding){U.adding=false;render()}else if(U.modal||U.profile){U.modal=null;U.profile=null;render()}else if(U.sel){U.sel=null;render()}else if(U.side){U.side=false;render()}}
  if(e.key==='Enter'&&e.target.id==='m-name'){e.preventDefault();document.querySelector('[data-act=msave]').click()}
