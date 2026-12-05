@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.10 (4 déc.)';
+const VERSION='1.11 (5 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -32,14 +32,14 @@ const api={
  addMemberId:async(g,member)=>ok(await sb.rpc('add_member_id',{g,member})),
  removeMember:async(g,u)=>ok(await sb.from('group_members').delete().eq('group_id',g).eq('user_id',u))
 };
-const fromTask=t=>({id:t.id,groupId:t.group_id,title:t.title,desc:t.description||'',due:t.due,prio:t.priority,assignee:t.assignee,done:t.done,doneAt:t.done_at,subtasks:Array.isArray(t.subtasks)?t.subtasks:[]});
-const MAP={groupId:'group_id',desc:'description',prio:'priority',doneAt:'done_at'};
+const fromTask=t=>({id:t.id,groupId:t.group_id,title:t.title,desc:t.description||'',due:t.due,prio:t.priority,assignee:t.assignee,done:t.done,doneAt:t.done_at,remindAt:t.remind_at||null,subtasks:Array.isArray(t.subtasks)?t.subtasks:[]});
+const MAP={groupId:'group_id',desc:'description',prio:'priority',doneAt:'done_at',remindAt:'remind_at'};
 const toDb=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[MAP[k]||k,v]));
 
 /* ---------- État ---------- */
 let ME=null,session=null;
-let S={people:[],groups:[],members:[],tasks:[]};
-let U={screen:'loading',auth:{tab:'in',msg:null,err:false,busy:false},view:'day',sel:null,f:{p:null},resched:null,side:false,confirmDel:false,toast:null,modal:null,profile:null,adding:false,exp:{},allExp:false,offline:false};
+let S={people:[],groups:[],members:[],tasks:[],rappels:false};
+let U={screen:'loading',auth:{tab:'in',msg:null,err:false,busy:false},view:'day',sel:null,f:{p:null},resched:null,side:false,confirmDel:false,toast:null,modal:null,profile:null,push:'off',adding:false,exp:{},allExp:false,offline:false};
 const isOpen=t=>U.exp[t.id]??U.allExp;
 const P=id=>S.people.find(p=>p.id===id);
 const G=id=>S.groups.find(g=>g.id===id);
@@ -52,7 +52,8 @@ const passF=t=>!U.f.p||t.prio===U.f.p;
 
 async function reload(){
  try{const [p,g,m,t]=await api.load();
-  S.people=p.map(x=>({id:x.id,name:x.name||x.email||'?',c:x.color,email:x.email}));
+  S.people=p.map(x=>({id:x.id,name:x.name||x.email||'?',c:x.color,email:x.email,recap:x.recap_hour}));
+  S.rappels=p.some(x=>'recap_hour' in x);
   S.groups=g.map(x=>({id:x.id,name:x.name,c:x.color,img:x.img,owner:x.owner})).sort((a,b)=>a.name.localeCompare(b.name,'fr'));
   S.members=m;S.tasks=t.map(fromTask);U.offline=false;
   if(U.view.startsWith('g:')&&!G(U.view.slice(2)))U.view='day';
@@ -64,6 +65,42 @@ function softReload(){clearTimeout(rlT);rlT=setTimeout(async()=>{
  const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.id!=='addi'){softReload();return}
  await reload();render()},400)}
 async function run(fn,msg){render();try{await fn()}catch(e){console.error(e);toast((msg||'Enregistrement impossible')+' : '+(e.message||'erreur réseau'),null);await reload()}render()}
+
+/* ---------- Rappels : notifications sur cet appareil ---------- */
+const PUSH_OK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&!!CFG.vapid;
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const tzName=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Paris'}catch(_){return 'Europe/Paris'}};
+const swReady=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(new Error('service worker indisponible')),8000))]);
+async function savePush(sub){const j=sub.toJSON();const r=ok(await sb.rpc('save_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_tz:tzName()}));
+ if(r==='too_many')throw new Error('trop d\'appareils enregistrés (10 maximum)');if(r!=='ok')throw new Error('appareil refusé')}
+// État au démarrage ; réenregistre l'appareil (au cas où une autre personne s'y était connectée)
+async function pushCheck(){
+ if(!PUSH_OK||!S.rappels){U.push='unsupported';return}
+ if(Notification.permission==='denied'){U.push='denied';return}
+ try{const sub=await (await swReady()).pushManager.getSubscription();U.push=sub&&Notification.permission==='granted'?'on':'off';if(U.push==='on')await savePush(sub)}catch(e){console.error(e)}}
+async function pushOn(){
+ U.push='busy';render();
+ try{const perm=await Notification.requestPermission();if(perm!=='granted'){U.push=perm==='denied'?'denied':'off';return}
+  const reg=await swReady();let sub=await reg.pushManager.getSubscription();
+  if(sub&&sub.options&&sub.options.applicationServerKey&&btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==CFG.vapid){await sub.unsubscribe();sub=null}
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64(CFG.vapid)});
+  await savePush(sub);U.push='on';
+  reg.showNotification('Notifications activées',{body:'Tes rappels arriveront ici, même appli fermée.',icon:'icons/icon-192.png',badge:'icons/badge-96.png',tag:'test',lang:'fr'});
+ }catch(e){console.error(e);U.push='off';toast('Activation impossible : '+(e.message||'erreur'),null)}
+ finally{render()}}
+async function pushOff(silent){
+ try{const sub=await (await swReady()).pushManager.getSubscription();if(sub){await sb.rpc('delete_push',{p_endpoint:sub.endpoint});await sub.unsubscribe()}}catch(e){console.error(e)}
+ if(!silent){U.push='off';render()}}
+const BELL='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
+const fmtRem=x=>{const d=new Date(x);return fmt(iso(d))+' '+hm(d)};
+const localDT=x=>{const d=new Date(x);return iso(d)+'T'+hm(d)};
+const at=(day,h)=>{const d=parseD(day);d.setHours(h,0,0,0);return d};
+// Choix rapides de l'heure du rappel (seulement ceux qui sont dans le futur)
+function remChoices(t){const now=new Date(),l=[];const inH=new Date(now.getTime()+3600e3);inH.setSeconds(0,0);l.push(['Dans 1 h',inH]);
+ if(now.getHours()<17)l.push(['Ce soir 18 h',at(T,18)]);l.push(['Demain 9 h',at(add(1),9)]);
+ if(t.due){const v=at(add(-1,parseD(t.due)),18),j=at(t.due,9);if(v>now&&t.due!==add(1))l.push(['La veille 18 h',v]);if(j>now&&t.due!==add(1))l.push(['Le jour J 9 h',j])}
+ return l}
 
 /* ---------- Images de bandeau ---------- */
 const IMGS=[['nature','Nature'],['maison','Maison'],['travail','Travail'],['voyage','Voyage'],['montagne','Montagne'],['transport','Transport'],['travaux','Travaux'],['achats','Achats'],['sport','Santé et sport'],['courses','Courses']];
@@ -184,6 +221,7 @@ function row(t,showGroup){
  <div class="rb"><div class="ti">${esc(t.title)}</div><div class="meta">
  ${showGroup&&g?`<span>${esc(g.name)}</span>`:''}
  ${t.due?`<span class="d ${dc}">${late(t)?'En retard · ':''}${fmt(t.due)}</span>`:''}
+ ${t.remindAt&&!t.done&&new Date(t.remindAt)>new Date()?`<span class="rem" title="Rappel">${BELL}${fmtRem(t.remindAt)}</span>`:''}
  ${sd}${t.desc?'<span>Note</span>':''}</div></div>
  ${late(t)?`<button class="resched" data-act="resched" data-id="${t.id}">Replanifier</button>`:''}
  ${av(t.assignee,1)}</div>
@@ -210,6 +248,14 @@ function main(){
  :`<div class="empty"><b>${U.view==='day'?'Journée libre':'Rien ici'}</b>${U.f.p?'Aucune tâche ne correspond aux filtres.':U.view==='done'?'Les tâches terminées apparaîtront ici.':'Ajoute une tâche ci-dessus.'}</div>`}
  </div>`}
 
+function remField(t){
+ const past=t.remindAt&&new Date(t.remindAt)<=new Date();
+ return `<div class="f"><label for="d-rem">Rappel</label>
+ <div class="remq">${remChoices(t).map(([l,d])=>`<button class="chip" data-act="rem" data-v="${d.toISOString()}">${l}</button>`).join('')}</div>
+ <div class="addm"><input type="datetime-local" id="d-rem" value="${t.remindAt?localDT(t.remindAt):''}" aria-label="Date et heure du rappel">${t.remindAt?'<button class="clr" data-act="remclr">Retirer</button>':''}</div>
+ <p class="ahint">${past?'Rappel passé. ':''}${t.remindAt?'Notification envoyée à '+(t.assignee?(t.assignee===ME?'toi':esc(P(t.assignee)?.name||'la personne assignée')):'toi (personne n\'est assignée)')+'.':'Une notification à l\'heure choisie, sur le téléphone et l\'ordinateur de la personne assignée.'}
+ ${U.push!=='on'&&(!t.assignee||t.assignee===ME)?' <button class="link" data-act="profile">Active les notifications sur cet appareil</button>':''}</p></div>`}
+
 function detail(){
  const t=S.tasks.find(x=>x.id===U.sel);if(!t)return'';
  const mem=membersOf(t.groupId);
@@ -219,6 +265,7 @@ function detail(){
  <div class="f"><label for="d-group">Groupe</label><select id="d-group">${S.groups.map(g=>`<option value="${g.id}" ${g.id===t.groupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></div>
  <div class="f"><label for="d-who">Assignée à</label><select id="d-who"><option value="">Personne</option>${mem.map(p=>`<option value="${p.id}" ${p.id===t.assignee?'selected':''}>${esc(p.name)}</option>`).join('')}</select>${mem.length<2?'<p class="hint">Pour assigner à quelqu\'un d\'autre, ajoute-le au groupe (« Modifier le groupe »).</p>':''}</div>
  <div class="f"><label for="d-due">Échéance</label><input type="date" id="d-due" value="${t.due||''}"></div>
+ ${S.rappels?remField(t):''}
  <div class="f"><label>Priorité</label><div class="seg">${[3,2,1].map(p=>`<button data-act="prio" data-p="${p}" class="${t.prio===p?'on':''}" style="--pc:${P_COL[p]}">${P_LBL[p]}</button>`).join('')}</div></div>
  <div class="f"><label>Sous-tâches</label>${t.subtasks.map(s=>`<div class="sub"><button class="chk ${s.done?'on':''}" data-act="subt" data-s="${esc(s.id)}">${s.done?CHECK:''}</button><span class="${s.done?'dn':''}">${esc(s.t)}</span><button class="x" data-act="subdel" data-s="${esc(s.id)}" aria-label="Supprimer">×</button></div>`).join('')}
  <form id="subf" style="margin-top:6px"><input id="subi" placeholder="＋ Ajouter une sous-tâche" autocomplete="off"></form></div>
@@ -235,6 +282,7 @@ function modal(){
   <div class="f"><label for="p-name">Prénom affiché</label><input id="p-name" value="${esc(m.name)}" autocomplete="off"></div>
   <div class="f"><label>Couleur de ton avatar</label><div class="cols">${GCOLS.concat(['#B8701A','#9A4A3A']).map(c=>`<button class="cb ${m.c===c?'on':''}" style="background:${c}" data-act="pcol" data-c="${c}" aria-label="Couleur"></button>`).join('')}</div></div>
   <div class="f"><label for="p-pass">Nouveau mot de passe</label><input id="p-pass" type="password" minlength="10" autocomplete="new-password" placeholder="Laisser vide pour ne pas le changer"><p class="ahint">10 caractères minimum.</p></div>
+  ${S.rappels?pushField(m):''}
   <div class="f"><label>Sauvegarde</label><button type="button" class="ghost" data-act="backup">Télécharger mes données</button><p class="ahint">Un fichier avec tous tes groupes et tâches, à garder en lieu sûr.</p></div>
   ${m.msg?`<div class="msg ${m.err?'err':''}">${esc(m.msg)}</div>`:''}
   <div class="mact"><button data-act="mcancel">Annuler</button><button class="ok" data-act="psave">Enregistrer</button></div></div></div></div>`}
@@ -250,6 +298,16 @@ function modal(){
  <p class="hint">${m.accounts?"Une personne absente de la liste doit d'abord recevoir une invitation depuis Supabase (Authentication, puis Users).":"La personne doit d'abord avoir un compte : invite-la depuis Supabase (Authentication, puis Users)."}</p>
  ${m.msg?`<div class="msg ${m.err?'err':''}">${esc(m.msg)}</div>`:''}</div>`:''}
  <div class="mact">${own?(m.confirmDel?`<span style="margin-right:auto;font-size:14px">Supprimer le groupe et ses tâches ?</span><button class="del" style="margin-right:0;background:var(--red);color:#fff;border-color:var(--red)" data-act="gdel">Oui, supprimer</button>`:`<button class="del" data-act="gaskdel">Supprimer le groupe</button>`):''}<button data-act="mcancel">${g?'Fermer':'Annuler'}</button><button class="ok" data-act="msave">${m.id?'Enregistrer':'Créer le groupe'}</button></div></div></div></div>`}
+
+function pushField(m){
+ const st=U.push;
+ const dev=st==='on'?`<div class="pon"><span>${BELL} Activées sur cet appareil</span><button type="button" class="ghost" data-act="pushoff">Désactiver</button></div>`
+  :st==='busy'?'<button type="button" class="ghost" disabled>Un instant…</button>'
+  :st==='denied'?'<p class="ahint">Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur (le cadenas à gauche de l\'adresse, ou Paramètres du téléphone > Applis), puis rouvre ce menu.</p>'
+  :st==='unsupported'?'<p class="ahint">Ce navigateur ne permet pas les notifications. Utilise Chrome ou Edge (sur iPhone : installe d\'abord l\'appli sur l\'écran d\'accueil).</p>'
+  :'<button type="button" class="ghost" data-act="pushon">Activer les notifications</button>';
+ return `<div class="f"><label>Notifications sur cet appareil</label>${dev}<p class="ahint">À activer une fois sur chaque appareil : téléphone et ordinateur.</p></div>
+ <div class="f"><label for="p-recap">Récap du matin</label><select id="p-recap"><option value="">Pas de récap</option>${[6,7,8,9,10,11,12].map(h=>`<option value="${h}" ${m.recap===h?'selected':''}>Vers ${h} h</option>`).join('')}</select><p class="ahint">Une notification avec tes tâches du jour et en retard. Rien n'est envoyé les jours sans tâche.</p></div>`}
 
 // Ajout d'un membre : menu déroulant des comptes existants, ou champ e-mail si la liste n'est pas disponible
 function addMemberField(m,mem){
@@ -325,7 +383,7 @@ document.addEventListener('click',e=>{
  else if(a==='subdel'){const c=cur();patch(c,{subtasks:c.subtasks.filter(x=>x.id!==el.dataset.s)});return}
  else if(a==='askdel')U.confirmDel=true;else if(a==='nodel')U.confirmDel=false;
  else if(a==='del'){const c=cur();S.tasks=S.tasks.filter(x=>x!==c);U.sel=null;U.confirmDel=false;
-  toast('Tâche supprimée',()=>run(async()=>{await api.insert('tasks',{id:c.id,...toDb({groupId:c.groupId,title:c.title,desc:c.desc,due:c.due,prio:c.prio,assignee:c.assignee,done:c.done,doneAt:c.doneAt,subtasks:c.subtasks})});await reload()}));run(()=>api.del('tasks',c.id));return}
+  toast('Tâche supprimée',()=>run(async()=>{await api.insert('tasks',{id:c.id,...toDb({groupId:c.groupId,title:c.title,desc:c.desc,due:c.due,prio:c.prio,assignee:c.assignee,done:c.done,doneAt:c.doneAt,subtasks:c.subtasks,...(S.rappels?{remindAt:c.remindAt}:{})})});await reload()}));run(()=>api.del('tasks',c.id));return}
  else if(a==='undo'){const f=undoFn;U.toast=null;undoFn=null;if(f)f();else render();return}
  else if(a==='newgroup'){U.modal={id:null,name:'',img:'nature',c:GCOLS[S.groups.length%GCOLS.length]};U.side=false}
  else if(a==='editgroup'){const g=G(U.view.slice(2));U.modal={id:g.id,name:g.name,img:g.img||'nature',c:g.c};loadAccounts(U.modal)}
@@ -350,19 +408,24 @@ document.addEventListener('click',e=>{
    else Object.assign(m,{msg:"Tu n'as pas le droit de modifier ce groupe.",err:true})});return}
  else if(a==='rmmem'){const m=U.modal,u=el.dataset.u;if(u===ME){U.modal=null;U.view='day'}
   run(async()=>{await api.removeMember(m.id,u);await reload()});return}
- else if(a==='profile'){const p=P(ME)||{};U.profile={name:p.name||'',c:p.c||'#1F5136'};U.side=false}
+ else if(a==='profile'){const p=P(ME)||{};U.profile={name:p.name||'',c:p.c||'#1F5136',recap:p.recap??null};U.side=false;U.sel=null}
+ else if(a==='pushon'){pushOn();return}
+ else if(a==='pushoff'){pushOff();return}
+ else if(a==='rem'){U.resched=null;patch(cur(),{remindAt:el.dataset.v});toast('Rappel : '+fmtRem(el.dataset.v),null);return}
+ else if(a==='remclr'){patch(cur(),{remindAt:null});return}
  else if(a==='pcol')U.profile.c=el.dataset.c;
  else if(a==='backup'){run(async()=>{const [profiles,groups,group_members,tasks]=await api.load();
   const blob=new Blob([JSON.stringify({app:'Mes tâches',version:VERSION,date:new Date().toISOString(),profiles,groups,group_members,tasks},null,1)],{type:'application/json'});
   const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='mes-taches-sauvegarde-'+T+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),5000);toast('Sauvegarde téléchargée',null)});return}
  else if(a==='psave'){const m=U.profile,p=P(ME),pw=document.getElementById('p-pass')?.value||'';
   if(pw&&pw.length<10){Object.assign(m,{msg:'Le mot de passe doit faire au moins 10 caractères.',err:true});return render()}
-  if(p){p.name=m.name.trim()||p.name;p.c=m.c}
-  run(async()=>{await api.update('profiles',ME,{name:p.name,color:m.c});
+  const rc=document.getElementById('p-recap'),recap=rc?(rc.value?+rc.value:null):undefined;
+  if(p){p.name=m.name.trim()||p.name;p.c=m.c;if(recap!==undefined)p.recap=recap}
+  run(async()=>{await api.update('profiles',ME,{name:p.name,color:m.c,...(recap!==undefined?{recap_hour:recap}:{})});
    if(pw){const r=await sb.auth.updateUser({password:pw});if(r.error){Object.assign(m,{msg:AUTH_ERR(r.error.message),err:true});return}toast('Mot de passe modifié',null)}
    U.profile=null});return}
  else if(a==='theme'){const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('mt-theme',r.dataset.theme)}catch(_){}}
- else if(a==='logout'){sb.auth.signOut();return}
+ else if(a==='logout'){(U.push==='on'?pushOff(true):Promise.resolve()).finally(()=>sb.auth.signOut());return}
  render()});
 
 document.addEventListener('submit',e=>{e.preventDefault();
@@ -381,6 +444,7 @@ document.addEventListener('change',e=>{const c=cur(),id=e.target.id;
  else if(id==='d-group'){const g=e.target.value,keep=S.members.some(m=>m.group_id===g&&m.user_id===c.assignee);patch(c,{groupId:g,...(keep?{}:{assignee:null})})}
  else if(id==='d-who')patch(c,{assignee:e.target.value||null});
  else if(id==='d-due')patch(c,{due:e.target.value||null});
+ else if(id==='d-rem'){const v=e.target.value?new Date(e.target.value).toISOString():null;patch(c,{remindAt:v});if(v)toast('Rappel : '+fmtRem(v),null)}
  else if(id==='d-desc'){if(e.target.value!==c.desc)patch(c,{desc:e.target.value})}
 });
 
@@ -394,10 +458,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(U.adding){U.addi
 let chan=null;
 const pwTab=()=>U.auth.tab==='reset'||U.auth.tab==='invite';
 {const h=location.hash+location.search;if(/type=invite/.test(h))Object.assign(U.auth,{tab:'invite'});else if(/type=recovery/.test(h))Object.assign(U.auth,{tab:'reset',msg:'Choisis ton nouveau mot de passe.'})}
+const openTask=id=>{if(id&&S.tasks.find(x=>x.id===id)){U.sel=id;U.side=false;U.modal=null;U.profile=null;render()}};
 async function start(sess){
  session=sess;ME=sess.user.id;U.screen='app';
- if(location.hash.includes('access_token')||location.search.includes('code='))history.replaceState(null,'',location.pathname);
- await reload();render();
+ const fromNotif=new URLSearchParams(location.search).get('t');
+ if(location.hash.includes('access_token')||location.search.includes('code=')||fromNotif)history.replaceState(null,'',location.pathname);
+ await reload();render();openTask(fromNotif);pushCheck().then(render);
  if(!chan&&sb.channel){chan=sb.channel('mt-db').on('postgres_changes',{event:'*',schema:'public'},softReload).subscribe()}
 }
 function stop(){ME=null;session=null;S={people:[],groups:[],members:[],tasks:[]};U.view='day';U.sel=null;U.screen='auth';if(chan){sb.removeChannel(chan);chan=null}render()}
@@ -417,4 +483,6 @@ window.addEventListener('online',()=>{if(ME)softReload()});
  }catch(e){U.screen='auth';U.auth.msg='Connexion au serveur impossible. Vérifie ta connexion Internet.';U.auth.err=true;render()}
 })();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Toucher une notification alors que l'appli est déjà ouverte : afficher la tâche
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&ME){softReload();openTask(e.data.open)}});
 }
