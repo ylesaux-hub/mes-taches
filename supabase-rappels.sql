@@ -1,4 +1,4 @@
--- Mes tâches : rappels et récap du matin (décembre 2026)
+-- Mes tâches : rappels, récap du matin et heure d'échéance (décembre 2026)
 -- À coller une seule fois dans Supabase > SQL Editor > Run. Peut être relancé sans risque.
 -- Ne modifie ni ne supprime aucune donnée existante.
 -- La planification « chaque minute » se fait à part (supabase-rappels-planification.sql),
@@ -7,6 +7,7 @@
 -- 1. Nouvelles colonnes
 alter table public.tasks add column if not exists remind_at timestamptz;      -- heure du rappel
 alter table public.tasks add column if not exists reminded_at timestamptz;    -- rappel déjà envoyé
+alter table public.tasks add column if not exists due_time time;              -- heure de l'échéance (facultative)
 create index if not exists tasks_remind_idx on public.tasks(remind_at) where reminded_at is null and not done;
 
 alter table public.profiles add column if not exists recap_hour smallint default 8;  -- heure du récap (vide = pas de récap)
@@ -95,7 +96,7 @@ begin
     with due as (
       update tasks t set reminded_at = now()
       where t.reminded_at is null and not t.done and t.remind_at <= now()
-      returning t.id, t.title, t.due, t.group_id, t.remind_at, coalesce(t.assignee, t.created_by) as who
+      returning t.id, t.title, t.due, t.due_time, t.group_id, t.remind_at, coalesce(t.assignee, t.created_by) as who
     )
     select due.*, g.name as gname, coalesce(p.tz, 'Europe/Paris') as tz
     from due join groups g on g.id = due.group_id left join profiles p on p.id = due.who
@@ -111,7 +112,8 @@ begin
                        when r.due < (now() at time zone r.tz)::date then 'en retard'
                        when r.due = (now() at time zone r.tz)::date then 'à faire aujourd''hui'
                        when r.due = (now() at time zone r.tz)::date + 1 then 'pour demain'
-                       else 'pour le ' || to_char(r.due, 'DD/MM') end,
+                       else 'pour le ' || to_char(r.due, 'DD/MM') end
+                  || coalesce(' à ' || to_char(r.due_time, 'HH24:MI'), ''),
                   r.gname),
         'tag', 'task-' || r.id, 'task', r.id, 'subs', subs);
     end if;
@@ -128,7 +130,7 @@ begin
   loop
     select count(*) filter (where t.due = (now() at time zone r.tz)::date),
            count(*) filter (where t.due < (now() at time zone r.tz)::date),
-           string_agg(t.title, ', ' order by t.due = (now() at time zone r.tz)::date desc, t.priority desc, t.due)
+           string_agg(t.title, ', ' order by t.due = (now() at time zone r.tz)::date desc, t.due_time nulls last, t.priority desc, t.due)
       into n_today, n_late, names
     from (select * from tasks t where t.assignee = r.id and not t.done
           and t.due <= (now() at time zone r.tz)::date
