@@ -1,7 +1,7 @@
 // Mes tâches : application (données partagées via Supabase)
 {
 const CFG=window.MT_CONFIG;
-const VERSION='1.12 (5 déc.)';
+const VERSION='1.13 (10 déc.)';
 const P_COL={3:'var(--red)',2:'var(--amber)',1:'var(--slate)'};
 const P_LBL={3:'Haute',2:'Moyenne',1:'Basse'};
 const DAYS=['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
@@ -39,7 +39,7 @@ const toDb=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[MAP[k]||k,v]));
 /* ---------- État ---------- */
 let ME=null,session=null;
 let S={people:[],groups:[],members:[],tasks:[],rappels:false,heures:false};
-let U={screen:'loading',auth:{tab:'in',msg:null,err:false,busy:false},view:'day',sel:null,f:{p:null},resched:null,side:false,confirmDel:false,toast:null,modal:null,profile:null,push:'off',adding:false,exp:{},allExp:false,offline:false};
+let U={screen:'loading',auth:{tab:'in',msg:null,err:false,busy:false},view:'day',sel:null,f:{p:null},resched:null,side:false,confirmDel:false,toast:null,modal:null,profile:null,push:'off',adding:false,showDone:false,exp:{},allExp:false,offline:false};
 const isOpen=t=>U.exp[t.id]??U.allExp;
 const P=id=>S.people.find(p=>p.id===id);
 const G=id=>S.groups.find(g=>g.id===id);
@@ -51,6 +51,9 @@ const byDue=(a,b)=>(a.due||'9').localeCompare(b.due||'9')||(a.dueTime||'99').loc
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
 const fmtDue=t=>fmt(t.due)+(t.dueTime?' '+t.dueTime:'');
 const passF=t=>!U.f.p||t.prio===U.f.p;
+// Tâches terminées : section repliée en bas de liste (les plus récentes d'abord)
+const doneSec=f=>['Terminées',S.tasks.filter(t=>t.done&&f(t)).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')),0,1];
+const PURGE='Les tâches terminées sont supprimées automatiquement au bout d\'un mois.';
 
 async function reload(){
  try{const [p,g,m,t]=await api.load();
@@ -192,12 +195,12 @@ function viewInfo(){
   for(let i=0;i<7;i++){const d=add(i);const lbl=i===0?"Aujourd'hui":i===1?'Demain':parseD(d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'short'});secs.push([lbl,mine.filter(t=>t.due===d).sort(byDue)])}
   secs.push(['Sans date',mine.filter(t=>!t.due)]);
   return{title:'Ma semaine',sub:'Du '+fmt(T).toLowerCase()+' au '+parseD(add(6)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric'}),sections:secs}}
- if(v==='all'){return{title:'Toutes les tâches',sub:open().length+' tâches ouvertes',sections:S.groups.map(g=>[g.name,open().filter(t=>t.groupId===g.id).sort(byDue)])}}
+ if(v==='all'){return{title:'Toutes les tâches',sub:open().length+' tâches ouvertes',sections:[...S.groups.map(g=>[g.name,open().filter(t=>t.groupId===g.id).sort(byDue)]),doneSec(()=>1)]}}
  if(v==='late'){return{title:'En retard',sub:'À replanifier ou terminer',sections:[['',open().filter(late).sort(byDue),1]]}}
  if(v==='done'){const d=S.tasks.filter(t=>t.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));const days=[...new Set(d.map(t=>t.doneAt))];
-  return{title:'Historique',sub:d.length+' tâches terminées',sections:days.map(x=>[x?'Terminées '+(x===T?"aujourd'hui":x===add(-1)?'hier':'le '+fmt(x)):'Terminées',d.filter(t=>t.doneAt===x)])}}
- if(v.startsWith('p:')){const p=P(v.slice(2))||{id:'',name:'?'};const l=open().filter(t=>t.assignee===p.id);return{title:p.id===ME?'Mes tâches':'Tâches de '+p.name,sub:l.length+' tâches ouvertes',sections:S.groups.map(g=>[g.name,l.filter(t=>t.groupId===g.id).sort(byDue)])}}
- if(v.startsWith('g:')){const g=G(v.slice(2));const l=open().filter(t=>t.groupId===g.id).sort(byDue);const n=membersOf(g.id).length;return{title:g.name,sub:l.length+' tâches ouvertes · '+n+(n>1?' membres':' membre'),sections:[['',l],['Terminées',S.tasks.filter(t=>t.done&&t.groupId===g.id)]]}}
+  return{title:'Historique',sub:d.length+' tâches terminées · supprimées au bout d\'un mois',sections:days.map(x=>[x?'Terminées '+(x===T?"aujourd'hui":x===add(-1)?'hier':'le '+fmt(x)):'Terminées',d.filter(t=>t.doneAt===x)])}}
+ if(v.startsWith('p:')){const p=P(v.slice(2))||{id:'',name:'?'};const l=open().filter(t=>t.assignee===p.id);return{title:p.id===ME?'Mes tâches':'Tâches de '+p.name,sub:l.length+' tâches ouvertes',sections:[...S.groups.map(g=>[g.name,l.filter(t=>t.groupId===g.id).sort(byDue)]),doneSec(t=>t.assignee===p.id)]}}
+ if(v.startsWith('g:')){const g=G(v.slice(2));const l=open().filter(t=>t.groupId===g.id).sort(byDue);const n=membersOf(g.id).length;return{title:g.name,sub:l.length+' tâches ouvertes · '+n+(n>1?' membres':' membre'),sections:[['',l],doneSec(t=>t.groupId===g.id)]}}
 }
 
 function side(){
@@ -241,16 +244,19 @@ function main(){
   <div class="body">${U.offline?'<div class="offline">Hors connexion : impossible de charger tes tâches.</div>':''}<div class="welcome"><h2>Crée ton premier groupe</h2><p>Un groupe rassemble des tâches (Maison, Travail, Vacances…) et les personnes avec qui tu les partages.</p><button class="big" data-act="newgroup">＋ Nouveau groupe</button></div>
   <p class="hint" style="margin-top:14px">Quelqu'un t'a invité ? Ses groupes apparaîtront ici dès qu'il t'aura ajouté avec ton e-mail.</p></div>`}
  const v=viewInfo(),showGroup=!g;
- const secs=v.sections.map(([h,l,isLate])=>[h,l.filter(passF),isLate]).filter(([h,l])=>l.length);
- const total=secs.reduce((a,[,l])=>a+l.length,0);
+ const secs=v.sections.map(([h,l,isLate,fold])=>[h,l.filter(passF),isLate,fold]).filter(([h,l])=>l.length);
+ const total=secs.reduce((a,[,l,,fold])=>a+(fold?0:l.length),0),folded=secs.filter(x=>x[3]);
+ const sec=([h,l,isLate])=>`${h?`<div class="grp ${isLate?'late':''}">${esc(h)} <span>${l.length}</span></div>`:''}${l.map(t=>row(t,showGroup)).join('')}`;
+ const fsec=([h,l])=>`<button class="grp fold ${U.showDone?'open':''}" data-act="showdone" aria-expanded="${U.showDone}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>${esc(h)} <span>${l.length}</span></button>${U.showDone?l.map(t=>row(t,showGroup)).join('')+`<p class="hint">${PURGE}</p>`:''}`;
  return `<div class="hero">${banner(g?g.img||'nature':'nature')}<div class="t">${menu}<div><h1>${esc(v.title)}</h1><p>${esc(v.sub)}</p></div>${g?`<button class="hedit" data-act="editgroup" aria-label="Modifier le groupe"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span class="lbl">Modifier le groupe</span></button>`:''}</div></div>
  ${U.offline?'<div class="offline">Hors connexion : les dernières modifications ne sont peut-être pas enregistrées.</div>':''}
  <div class="body">
  ${U.view!=='done'?`<form class="add ${U.adding?'adding':''}" id="addf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg><input id="addi" autocomplete="off" enterkeyhint="done" placeholder="Ajouter une tâche… ex. Appeler Paul vendredi @Claire !haute"><button>Ajouter</button></form>
  <p class="hint">Saisie rapide : <code>demain</code>, <code>vendredi</code>, <code>15/12</code> pour la date,${S.heures?' <code>14h30</code> pour l\'heure,':''} <code>@Prénom</code> pour assigner, <code>!haute</code> ou <code>!basse</code> pour la priorité.${g?'':' La tâche va dans le groupe « '+esc(S.groups[0].name)+' » si tu n\'es pas dans un groupe.'}</p>`:''}
  <div class="chips"><button class="chip ${U.allExp?'on':''}" data-act="allexp">Déplier les sous-tâches</button>${[3,2,1].map(p=>`<button class="chip ${U.f.p===p?'on':''}" data-act="fp" data-p="${p}">Priorité ${P_LBL[p].toLowerCase()}</button>`).join('')}</div>
- ${total?secs.map(([h,l,isLate])=>`${h?`<div class="grp ${isLate?'late':''}">${esc(h)} <span>${l.length}</span></div>`:''}${l.map(t=>row(t,showGroup)).join('')}`).join('')
- :`<div class="empty"><b>${U.view==='day'?'Journée libre':'Rien ici'}</b>${U.f.p?'Aucune tâche ne correspond aux filtres.':U.view==='done'?'Les tâches terminées apparaîtront ici.':'Ajoute une tâche ci-dessus.'}</div>`}
+ ${total?secs.filter(x=>!x[3]).map(sec).join('')
+ :`<div class="empty"><b>${U.view==='day'?'Journée libre':folded.length?'Tout est fait':'Rien ici'}</b>${U.f.p?'Aucune tâche ne correspond aux filtres.':U.view==='done'?'Les tâches terminées apparaîtront ici. '+PURGE:folded.length?'Aucune tâche en cours.':'Ajoute une tâche ci-dessus.'}</div>`}
+ ${folded.map(fsec).join('')}
  </div>`}
 
 function remField(t){
@@ -379,6 +385,7 @@ document.addEventListener('click',e=>{
  else if(a==='sel'){if(e.target.closest('button,input'))return;U.sel=id;U.confirmDel=false}
  else if(a==='close')U.sel=null;
  else if(a==='toggle'){const d=!t.done;if(d)toast('Tâche terminée',()=>patch(t,{done:false,doneAt:null}));patch(t,{done:d,doneAt:d?T:null});return}
+ else if(a==='showdone')U.showDone=!U.showDone;
  else if(a==='expand')U.exp[id]=!isOpen(t);
  else if(a==='allexp'){U.allExp=!U.allExp;U.exp={}}
  else if(a==='rsub'){const subs=t.subtasks.map(z=>z.id===el.dataset.s?{...z,done:!z.done}:z);if(subs.every(z=>z.done)&&!t.done)toast('Toutes les sous-tâches sont faites',null);patch(t,{subtasks:subs});return}
